@@ -1,0 +1,43 @@
+networks:
+  cmps:
+    name: cmps_network
+    external: true
+
+services:
+
+  projectworkapp-backend:
+    image: ghcr.io/yuristrelets/project-strapi:latest
+    container_name: projectworkapp-backend
+    restart: always
+    volumes:
+      - ~/sqlite-data:/opt/app/data
+    environment:
+      VIRTUAL_HOST: ${BACKEND_HOST}
+      VIRTUAL_PORT: 1337
+      LETSENCRYPT_HOST: ${BACKEND_HOST}
+      DATABASE_FILENAME: data/database.db
+      APP_KEYS: ${APP_KEYS}
+      API_TOKEN_SALT: ${API_TOKEN_SALT}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET}
+      TRANSFER_TOKEN_SALT: ${TRANSFER_TOKEN_SALT}
+      JWT_SECRET: ${JWT_SECRET}
+    networks:
+      - cmps
+    ports:
+      - "1337:1337"
+
+  projectworkapp-frontend:
+    image: ghcr.io/yuristrelets/project-nextjs:latest
+    container_name: projectworkapp-frontend
+    restart: always
+    environment:
+      VIRTUAL_HOST: ${UI_HOST}
+      VIRTUAL_PORT: 3000
+      LETSENCRYPT_HOST: ${UI_HOST}
+      NEXTAUTH_URL: https://${UI_HOST}
+      STRAPI_BACKEND_URL: https://${BACKEND_HOST}/api
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET}
+    networks:
+      - cmps
+    ports:
+      - "3000:3000"
