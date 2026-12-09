@@ -7,6 +7,7 @@ networks:
     external: true
 
 services:
+
   worldmech-mysql:
     image: mysql:5.5
     container_name: worldmech-mysql
@@ -20,8 +21,6 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     networks:
       - cmps
-    ports:
-      - "127.0.0.1:3306:3306"
 
   worldmech-php:
     build: ./php-fpm
@@ -32,8 +31,6 @@ services:
     working_dir: /var/www/html
     networks:
       - cmps
-    ports:
-      - "127.0.0.1:9000:9000"
 
   worldmech-nginx:
     image: nginx:1.25.1
@@ -43,11 +40,6 @@ services:
      - ./nginx-config:/etc/nginx/templates
      - ~/wordpress-data:/var/www/html
     environment:
-      VIRTUAL_HOST: ${WORLDMECH_HOST}
-      VIRTUAL_PORT: 8050
-      LETSENCRYPT_HOST: ${WORLDMECH_HOST}
       NGINX_PORT: 8050
     networks:
       - cmps
-    ports:
-      - "8050:8050"

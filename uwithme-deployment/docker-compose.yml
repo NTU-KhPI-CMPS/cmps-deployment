@@ -10,6 +10,64 @@ networks:
 
 services:
 
+  uwithme-postgres:
+    image: postgres:15.2
+    container_name: uwithme-postgres
+    restart: always
+    volumes:
+      - ~/postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    networks:
+      - cmps
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  uwithme-keycloak:
+    image: quay.io/keycloak/keycloak:20.0.5
+    container_name: uwithme-keycloak
+    restart: always
+    environment:
+      KC_PROXY: edge
+      KC_HOSTNAME: ${KEYCLOAK_HOST}
+
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://uwithme-postgres/keycloak
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      KEYCLOAK_ADMIN: ${KEYCLOAK_USER}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_PASSWORD}
+    command:
+      - start
+    networks:
+      - cmps
+    depends_on:
+      uwithme-postgres:
+        condition: service_healthy
+
+  uwithme-oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.8.1
+    container_name: uwithme-oauth2-proxy
+    restart: always
+    volumes:
+      - ./oauth2-proxy-config:/etc/oauth2-proxy
+    command: --config=/etc/oauth2-proxy/oauth2-proxy.cfg
+    environment:
+      OAUTH2_PROXY_OIDC_ISSUER_URL: http${SSL_ENABLED:+s}://${KEYCLOAK_HOST}/realms/KhPI
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL: http${SSL_ENABLED:+s}://${KEYCLOAK_HOST}/realms/KhPI/protocol/openid-connect/logout?id_token_hint={id_token}
+      OAUTH2_PROXY_CLIENT_SECRET: ${UI_KEYCLOAK_SECRET}
+
+      OAUTH2_PROXY_COOKIE_SECRET: ${UI_COOKIE_SECRET}
+      OAUTH2_PROXY_COOKIE_SECURE: ${SSL_ENABLED:-false}
+      OAUTH2_PROXY_COOKIE_DOMAINS: .${U_WITH_ME_UI_HOST}
+    networks:
+      - cmps
+
   uwithme-service:
     image: ghcr.io/happymary16/uwithme-server/uwithme-service:latest
     container_name: uwithme-service
@@ -18,39 +76,30 @@ services:
       - ~/uwm-data:/usr/app/uwithme-users-files
     environment:
       SSL_ENABLED: ${SSL_ENABLED}
-      VIRTUAL_HOST: ${U_WITH_ME_SERVICE_HOST}
-      VIRTUAL_PORT: 8081
-      LETSENCRYPT_HOST: ${U_WITH_ME_SERVICE_HOST}
-      UWITHME_JDBC_URL: jdbc:postgresql://cmps-postgres/uwithme
+      UWITHME_JDBC_URL: jdbc:postgresql://uwithme-postgres/uwithme
       UWITHME_JDBC_USER: ${POSTGRES_USER}
       UWITHME_JDBC_PASSWORD: ${POSTGRES_PASSWORD}
       UWITHME_KEYCLOAK_HOST: ${KEYCLOAK_HOST}
       UWITHME_KEYCLOAK_REALM: KhPI
       UWITHME_KEYCLOAK_SECRET: ${U_WITH_ME_SERVICE_KEYCLOAK_SECRET}
-      UWITHME_BOT_HOST: ${BOT_SERVICE_HOST}
+      UWITHME_BOT_URL: http://uwithme-bot:8010
     networks:
       - cmps
-    ports:
-      - "8081:8081"
+    depends_on:
+      uwithme-postgres:
+        condition: service_healthy
 
   uwithme-ui:
     image: ghcr.io/happymary16/uwithme-client/uwithme-client:latest
     container_name: uwithme-ui
     restart: always
     environment:
-      SSL_ENABLED: ${SSL_ENABLED}
-      VIRTUAL_HOST: ${U_WITH_ME_UI_HOST}
-      VIRTUAL_PORT: 8082
-      LETSENCRYPT_HOST: ${U_WITH_ME_UI_HOST}
-      UWITHME_BACKEND_HOST: ${U_WITH_ME_SERVICE_HOST}
+      UWITHME_TESTSYSTEM_URL: ${TEST_SYSTEM_UI_HOST}
       UWITHME_KEYCLOAK_HOST: ${KEYCLOAK_HOST}
       UWITHME_KEYCLOAK_REALM: KhPI
-      UWITHME_TESTSYSTEM_URL: ${TEST_SYSTEM_UI_HOST}
       UWITHME_BOT_NAME: ${BOT_BOT_NAME}
     networks:
       - cmps
-    ports:
-      - "8082:8082"
 
   uwithme-tests-service:
     image: ghcr.io/misha999777/uwithme-tests-service/uwithme-tests-service:latest
@@ -58,10 +107,7 @@ services:
     restart: always
     environment:
       SSL_ENABLED: ${SSL_ENABLED}
-      VIRTUAL_HOST: ${TEST_SYSTEM_SERVICE_HOST}
-      VIRTUAL_PORT: 8090
-      LETSENCRYPT_HOST: ${TEST_SYSTEM_SERVICE_HOST}
-      TESTSYSTEM_JDBC_URL: jdbc:postgresql://cmps-postgres/testsystem
+      TESTSYSTEM_JDBC_URL: jdbc:postgresql://uwithme-postgres/testsystem
       TESTSYSTEM_JDBC_USERNAME: ${POSTGRES_USER}
       TESTSYSTEM_JDBC_PASSWORD: ${POSTGRES_PASSWORD}
       TESTSYSTEM_KEYCLOAK_HOST: ${KEYCLOAK_HOST}
@@ -69,36 +115,25 @@ services:
       TESTSYSTEM_KEYCLOAK_SECRET: ${TEST_SYSTEM_SERVICE_KEYCLOAK_SECRET}
     networks:
       - cmps
-    ports:
-      - "8090:8090"
+    depends_on:
+      uwithme-postgres:
+        condition: service_healthy
 
   uwithme-tests-ui:
     image: ghcr.io/misha999777/uwithme-tests-ui/uwithme-tests-ui:latest
     container_name: uwithme-tests-ui
     restart: always
-    environment:
-      SSL_ENABLED: ${SSL_ENABLED}
-      VIRTUAL_HOST: ${TEST_SYSTEM_UI_HOST}
-      VIRTUAL_PORT: 8091
-      LETSENCRYPT_HOST: ${TEST_SYSTEM_UI_HOST}
-      TESTSYSTEM_SERVER_HOST: ${TEST_SYSTEM_SERVICE_HOST}
-      TESTSYSTEM_KEYCLOAK_HOST: ${KEYCLOAK_HOST}
-      TESTSYSTEM_KEYCLOAK_REALM: KhPI
     networks:
       - cmps
-    ports:
-      - "8091:8091"
 
+  # Polls Telegram for updates, so it needs no public host
   uwithme-bot:
     image: ghcr.io/misha999777/uwithme-bot/uwithme-bot:latest
     container_name: uwithme-bot
     restart: always
     environment:
       SSL_ENABLED: ${SSL_ENABLED}
-      VIRTUAL_HOST: ${BOT_SERVICE_HOST}
-      VIRTUAL_PORT: 8010
-      LETSENCRYPT_HOST: ${BOT_SERVICE_HOST}
-      UNIBOT_JDBC_URL: jdbc:postgresql://cmps-postgres/unibot
+      UNIBOT_JDBC_URL: jdbc:postgresql://uwithme-postgres/unibot
       UNIBOT_JDBC_USERNAME: ${POSTGRES_USER}
       UNIBOT_JDBC_PASSWORD: ${POSTGRES_PASSWORD}
       UNIBOT_BOT_NAME: ${BOT_BOT_NAME}
@@ -106,9 +141,10 @@ services:
       UNIBOT_KEYCLOAK_HOST: ${KEYCLOAK_HOST}
       UNIBOT_KEYCLOAK_REALM: KhPI
       UNIBOT_KEYCLOAK_SECRET: ${BOT_KEYCLOAK_SECRET}
-      UNIBOT_UWITHME_SERVICE_HOST: ${U_WITH_ME_SERVICE_HOST}
+      UNIBOT_UWITHME_SERVICE_URL: http://uwithme-service:8081
       UNIBOT_UWITHME_UI_HOST: ${U_WITH_ME_UI_HOST}
     networks:
       - cmps
-    ports:
-      - "8010:8010"
+    depends_on:
+      uwithme-postgres:
+        condition: service_healthy

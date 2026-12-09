@@ -1,0 +1,17 @@
+import oauth2.caddy
+
+{$KEYCLOAK_HOST} {
+	reverse_proxy uwithme-keycloak:8080
+}
+
+{$U_WITH_ME_UI_HOST} {
+	import oauth2 uwithme-ui:8082 uwithme-service:8081
+}
+
+{$TEST_SYSTEM_UI_HOST} {
+	import oauth2 uwithme-tests-ui:8091 uwithme-tests-service:8090
+}
+
+{$WORLDMECH_HOST} {
+	reverse_proxy worldmech-nginx:8050
+}
